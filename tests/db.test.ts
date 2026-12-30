@@ -152,6 +152,13 @@ describe("demo account", () => {
     await expect(as(MAYA, `update public.profiles set is_demo = false where id = $1`, [MAYA])).rejects.toThrow(/read-only|permission denied/)
   })
 
+  it("cannot upload files either, while everyone else keeps their own avatars folder", async () => {
+    const upload = (user: string) => as(user, `insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${user}/avatar.webp`])
+    await expect(upload(MAYA)).rejects.toThrow(/row-level security/)
+    await upload(OTHER)
+    await expect(as(OTHER, `insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${MAYA}/avatar.webp`])).rejects.toThrow(/row-level security/)
+  })
+
   it("can still be written by the service role (seed script, webhook)", async () => {
     await admin(`update public.profiles set bio = 'seeded' where id = $1`, [MAYA])
     await admin(`update public.profiles set is_demo = false where id = $1`, [MAYA])
