@@ -1,4 +1,5 @@
 import { ChevronRightIcon, CircleCheckIcon, MonitorPlayIcon } from "lucide-react"
+import type { Metadata } from "next"
 import Link from "next/link"
 
 import { DemoLink } from "@/components/demo-link"
@@ -15,6 +16,9 @@ import { AnimatedShinyText } from "@/components/ui/animated-shiny-text"
 import { Button } from "@/components/ui/button"
 import { FREE_LINK_LIMIT, PRO_PRICE_USD } from "@/lib/plans"
 import { themes } from "@/lib/themes"
+
+// Tells search engines which address is the real one (the page is also reachable with query strings).
+export const metadata: Metadata = { alternates: { canonical: "/" } }
 
 // One orchestrated entrance for the hero, in CSS so the text paints before any JavaScript runs.
 const enter = "animate-in fade-in slide-in-from-bottom-3 fill-mode-both duration-700 motion-reduce:animate-none"

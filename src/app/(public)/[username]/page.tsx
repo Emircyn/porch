@@ -31,6 +31,7 @@ export async function generateMetadata({ params }: PageProps<"/[username]">): Pr
   return {
     title: `${name} (@${page.profile.username}) · Links on Porch`,
     description,
+    alternates: { canonical: `/${page.profile.username}` },
     openGraph: { title: name, description, images, type: "profile", siteName: "Porch", url: `/${page.profile.username}` },
     twitter: { card: "summary_large_image", title: name, description, images },
   }

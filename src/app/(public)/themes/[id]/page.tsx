@@ -24,7 +24,8 @@ export async function generateMetadata({ params }: PageProps<"/themes/[id]">): P
   return {
     title,
     description,
-    openGraph: { title, description, images, type: "website", siteName: "Porch" },
+    alternates: { canonical: `/themes/${theme.id}` },
+    openGraph: { title, description, images, type: "website", siteName: "Porch", url: `/themes/${theme.id}` },
     twitter: { card: "summary_large_image", title, description, images },
   }
 }
