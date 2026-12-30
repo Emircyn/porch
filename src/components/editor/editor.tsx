@@ -123,6 +123,7 @@ export function Editor({ initialState, plan, stats, persistence, demo = false, c
       persistence
         .saveProfile({ displayName, bio })
         .then((result) => result.error && toast.error(result.error))
+        .catch(() => toast.error("Couldn't reach the server. Your last change was not saved."))
         .finally(() => setPending((count) => count - 1))
     }, 700)
   }
@@ -138,6 +139,7 @@ export function Editor({ initialState, plan, stats, persistence, demo = false, c
       persistence
         .saveSocials(complete)
         .then((result) => result.error && toast.error(result.error))
+        .catch(() => toast.error("Couldn't reach the server. Your last change was not saved."))
         .finally(() => setPending((count) => count - 1))
     }, 800)
   }
