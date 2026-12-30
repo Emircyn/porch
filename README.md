@@ -5,7 +5,7 @@
 A link-in-bio page builder: sign up, add your photo, links and a theme, and share one short address.
 Built from idea to working MVP with Next.js, Supabase and Stripe, deployed on Cloudflare Workers.
 
-**Live:** [porch.emircan-erdemci.workers.dev](https://porch.emircan-erdemci.workers.dev) · **One-click demo account:** [/demo](https://porch.emircan-erdemci.workers.dev/demo) (no sign-up) · Test card: `4242 4242 4242 4242`
+**Live:** [porch.emircyn.com](https://porch.emircyn.com) · **One-click demo account:** [/demo](https://porch.emircyn.com/demo) (no sign-up) · Test card: `4242 4242 4242 4242`
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.webp">
@@ -121,7 +121,8 @@ The same three run in CI on every push and pull request.
 
 `npm run deploy` shows the plan and changes nothing; `npm run deploy -- --yes` creates the KV namespaces for
 the page cache, registers the Stripe webhook for the live URL, uploads secrets, points Supabase auth at the
-live site, builds and deploys to Cloudflare Workers. It needs `wrangler login` and the keys in `.env.local`.
+live site, builds and deploys to Cloudflare Workers. The live address is the custom domain in `wrangler.jsonc`
+(remove that route to use the Worker's workers.dev address). It needs `wrangler login` and the keys in `.env.local`.
 
 ## Credits
 

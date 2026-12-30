@@ -11,9 +11,11 @@ import path from "node:path"
 import { chromium } from "playwright"
 import sharp from "sharp"
 
+import { customDomain } from "./custom-domain.mjs"
+
 const base = process.argv[2] ?? "http://127.0.0.1:3000"
 // The address printed on theme cards; the dev server itself only knows localhost.
-const host = process.argv[3] ?? "porch.emircan-erdemci.workers.dev"
+const host = process.argv[3] ?? customDomain() ?? "porch.page"
 const ids = [...fs.readFileSync("src/lib/themes.ts", "utf8").matchAll(/id: "([\w-]+)"/g)].map((m) => m[1])
 
 const browser = await chromium.launch()

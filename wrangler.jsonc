@@ -9,6 +9,11 @@
 		"binding": "ASSETS"
 	},
 	"observability": { "enabled": true },
+	// The one place the public hostname is written: scripts/deploy.mjs reads it from here and bakes it into the
+	// build as NEXT_PUBLIC_SITE_URL. The old workers.dev address stays on so links already out there keep
+	// working; next.config.ts sends its visitors here.
+	"routes": [{ "pattern": "porch.emircyn.com", "custom_domain": true }],
+	"workers_dev": true,
 	"services": [
 		{
 			// Self-reference used by OpenNext for cache revalidation; the name must match the Worker's.

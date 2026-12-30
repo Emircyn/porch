@@ -12,6 +12,8 @@ import path from "node:path"
 
 import Stripe from "stripe"
 
+import { customDomain } from "./custom-domain.mjs"
+
 const apply = process.argv.includes("--yes")
 const WORKER = "porch"
 const KV = { NEXT_INC_CACHE_KV: "porch-next-inc-cache", NEXT_TAG_CACHE_KV: "porch-next-tag-cache" }
@@ -54,7 +56,9 @@ const subdomain = (
   ).json()
 ).result?.subdomain
 if (!subdomain) throw new Error("Could not read the workers.dev subdomain; run `npx wrangler login`")
-const site = `https://${WORKER}.${subdomain}.workers.dev`
+const workersDev = `https://${WORKER}.${subdomain}.workers.dev`
+const domain = customDomain()
+const site = domain ? `https://${domain}` : workersDev
 step(`Site: ${site} (account ${account.name})`)
 
 // 2. KV namespaces for the ISR cache.
@@ -72,14 +76,19 @@ for (const [binding, title] of Object.entries(KV)) {
 }
 if (apply) fs.writeFileSync("wrangler.jsonc", config)
 
-// 3. Stripe webhook endpoint for the live URL.
+// 3. Stripe webhook endpoint for the live URL. After a domain change the existing endpoint is moved instead of
+// replaced: it keeps its signing secret, and only moves once the new address answers (step 7).
 const stripe = new Stripe(env.STRIPE_SECRET_KEY)
 const webhookUrl = `${site}/api/stripe/webhook`
+const oldWebhookUrl = `${workersDev}/api/stripe/webhook`
 const endpoints = await stripe.webhookEndpoints.list({ limit: 100 })
 let webhookSecret = null
+let webhookToMove = null
 const endpoint = endpoints.data.find((e) => e.url === webhookUrl)
 if (endpoint) {
   step(`Stripe webhook exists for ${webhookUrl} (secret already on the Worker)`)
+} else if ((webhookToMove = endpoints.data.find((e) => e.url === oldWebhookUrl))) {
+  step(`After the deploy, move the Stripe webhook from ${oldWebhookUrl} to ${webhookUrl} (same secret)`)
 } else {
   step(`Create Stripe webhook ${webhookUrl}`)
   if (apply) {
@@ -128,6 +137,18 @@ if (apply) {
   // which saves ~20 ms of Worker CPU per visit (the free plan allows 10 ms per request).
   fs.copyFileSync(".next/server/app/index.html", ".open-next/assets/index.html")
   execFileSync("npx", ["opennextjs-cloudflare", "deploy"], { stdio: "inherit", env: buildEnv })
+
+  // 7. The new address only takes Stripe's events once it answers: an unsigned call must get the route's 400.
+  if (webhookToMove) {
+    let ready = false
+    for (let attempt = 0; attempt < 30 && !ready; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 10_000)) // DNS and certificate of a new domain
+      ready = await fetch(webhookUrl, { method: "POST" }).then((res) => res.status === 400, () => false)
+    }
+    if (!ready) throw new Error(`${webhookUrl} does not answer yet; the Stripe webhook was left where it was. Run this again.`)
+    await stripe.webhookEndpoints.update(webhookToMove.id, { url: webhookUrl })
+    step(`Moved the Stripe webhook to ${webhookUrl}`)
+  }
   console.log(`\nLive: ${site}\nDemo: ${site}/demo`)
 } else {
   console.log("\nDry run only. Run again with --yes to deploy.")
