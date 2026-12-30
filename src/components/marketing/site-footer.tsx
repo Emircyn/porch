@@ -14,7 +14,7 @@ export function SiteFooter() {
           <p className="text-sm text-muted-foreground">
             Powered by{" "}
             <a
-              href="https://github.com/Emircyn"
+              href="https://emircyn.com"
               target="_blank"
               rel="noopener"
               className="font-medium text-foreground underline-offset-2 hover:underline"

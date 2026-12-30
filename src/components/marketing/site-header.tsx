@@ -52,7 +52,8 @@ export function SiteHeader() {
             </a>
           </Button>
           <ModeToggle />
-          <Button variant="outline" asChild className="hidden md:inline-flex">
+          {/* From lg up: between md and lg the nav leaves no room for it, and the row overflowed the screen. */}
+          <Button variant="outline" asChild className="hidden lg:inline-flex">
             <DemoLink>Live demo</DemoLink>
           </Button>
           <Button variant="ghost" asChild className="hidden sm:inline-flex">
