@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import { editorReducer, type EditorState } from "@/components/editor/editor-state"
 import { demoLinks, demoProfile } from "@/lib/demo-profile"
 import { platformForUrl } from "@/lib/platforms"
+import { ownAvatarUrl } from "@/lib/public-page"
+import { safeNext } from "@/lib/safe-next"
 import { suggestTitle } from "@/lib/suggest-title"
 import { themes } from "@/lib/themes"
 import { usernameSchema } from "@/lib/usernames"
@@ -46,6 +48,41 @@ describe("usernameSchema", () => {
   it.each(["ab", "has space", "dashboard", "themes", "a".repeat(31)])("rejects %s", (name) =>
     expect(usernameSchema.safeParse(name).success).toBe(false)
   )
+})
+
+describe("safeNext", () => {
+  it.each(["/dashboard", "/dashboard/billing", "/onboarding?username=maya", "/a/b#c"])("keeps the same-site path %s", (next) =>
+    expect(safeNext(next)).toBe(next)
+  )
+
+  // A browser reads each of these as another site: "\\" counts as "/", and tabs and line breaks are dropped.
+  it.each(["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "\\/evil.example", "dashboard", "", null])(
+    "falls back for %j",
+    (next) => {
+      expect(safeNext(next)).toBe("/dashboard")
+      if (typeof next === "string" && next.startsWith("/")) expect(new URL(next, "https://porch.example").host).toBe("evil.example")
+    }
+  )
+})
+
+describe("ownAvatarUrl", () => {
+  const storage = "https://x.supabase.co"
+  const own = `${storage}/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/avatar.webp?v=1`
+
+  it("keeps photos from Porch's avatars bucket and the bundled demo images", () => {
+    expect(ownAvatarUrl(own, storage)).toBe(own)
+    expect(ownAvatarUrl("/demo/maya.svg", storage)).toBe("/demo/maya.svg")
+    expect(ownAvatarUrl(null, storage)).toBeNull()
+  })
+
+  // The database trigger only looks for the folder somewhere in the address, so these get past it.
+  it.each([
+    "https://evil.example/pixel.gif?/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/x",
+    "https://evil.example/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/pixel.gif",
+    "https://x.supabase.co.evil.example/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/a.webp",
+    "//evil.example/demo/x.gif",
+    "/demo/../api/click",
+  ])("drops %s", (url) => expect(ownAvatarUrl(url, storage)).toBeNull())
 })
 
 describe("themes", () => {

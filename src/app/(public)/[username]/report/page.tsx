@@ -21,7 +21,7 @@ async function report(formData: FormData) {
   "use server"
   const parsed = z
     .object({
-      username: z.string().check(z.minLength(1), z.maxLength(30)),
+      username: z.string().check(z.regex(/^[a-z0-9_.]{3,30}$/i)),
       reason: z.enum(["phishing", "impersonation", "spam", "adult", "other"]),
       details: z.optional(z.string().check(z.maxLength(500))),
     })
@@ -30,13 +30,18 @@ async function report(formData: FormData) {
       reason: formData.get("reason"),
       details: formData.get("details") || undefined,
     })
-  if (!parsed.success) redirect(`/${formData.get("username")}/report?error=1`)
-  await createAnonClient().rpc("report_page", {
+  if (!parsed.success) {
+    // Never build the redirect from the raw field: "/evil.example" there would make it "//evil.example/…".
+    const name = z.string().check(z.regex(/^[a-z0-9_.]{3,30}$/i)).safeParse(formData.get("username"))
+    redirect(name.success ? `/${name.data}/report?error=1` : "/")
+  }
+  const { error } = await createAnonClient().rpc("report_page", {
     page_username: parsed.data.username,
     report_reason: parsed.data.reason,
     report_details: parsed.data.details,
   })
-  redirect(`/${parsed.data.username}/report?sent=1`)
+  // Don't thank someone for a report that was never stored.
+  redirect(`/${parsed.data.username}/report?${error ? "error=send" : "sent=1"}`)
 }
 
 // A plain form and a server action: works without JavaScript, like the rest of the public side.
@@ -70,7 +75,9 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/[
           </div>
           {error ? (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-              Pick a reason, then send the report again.
+              {error === "send"
+                ? "The report didn't go through. Try again in a moment."
+                : "Pick a reason, then send the report again."}
             </p>
           ) : null}
           <fieldset className="flex flex-col gap-2">

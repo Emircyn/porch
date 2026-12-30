@@ -15,6 +15,17 @@ export function createAnonClient() {
   })
 }
 
+/**
+ * A profile photo is only shown when it is a file in our own avatars bucket or one of the bundled demo images.
+ * The database trigger (check_avatar_source) cannot know the storage host, so an address on any other site
+ * that merely contains the folder path gets past it; without this check it would load on every visit.
+ */
+export function ownAvatarUrl(url: string | null | undefined, storageUrl = supabaseUrl): string | null {
+  if (!url) return null
+  if (/^\/demo\/[\w-]+\.svg$/.test(url)) return url
+  return url.startsWith(`${storageUrl}/storage/v1/object/public/avatars/`) ? url : null
+}
+
 type RawPage = {
   username: string
   displayName: string
@@ -35,7 +46,7 @@ export const getPublicPage = cache(async (username: string) => {
     username: raw.username,
     displayName: raw.displayName,
     bio: raw.bio,
-    avatarUrl: raw.avatarUrl,
+    avatarUrl: ownAvatarUrl(raw.avatarUrl),
     socials: raw.socials ?? [],
     themeId: getTheme(raw.themeId).id,
   }

@@ -4,6 +4,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import * as z from "zod/mini"
 
+import { safeNext } from "@/lib/safe-next"
 import { createClient } from "@/lib/supabase/server"
 import { usernameSchema } from "@/lib/usernames"
 
@@ -13,12 +14,6 @@ export type AuthState = {
   checkEmail?: string
   values?: { email?: string; username?: string }
 } | null
-
-/** Only same-site paths, so `?next=` cannot send people to another domain. */
-function safeNext(value: FormDataEntryValue | null, fallback = "/dashboard") {
-  const next = typeof value === "string" ? value : ""
-  return next.startsWith("/") && !next.startsWith("//") ? next : fallback
-}
 
 async function siteOrigin() {
   const fromHeader = (await headers()).get("origin")

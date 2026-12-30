@@ -132,6 +132,15 @@ describe("profile photos", () => {
     await expect(as(OTHER, `update public.profiles set avatar_url = 'https://evil.example/pixel.gif' where id = $1`, [OTHER])).rejects.toThrow(/uploaded to Porch/)
     await as(OTHER, `update public.profiles set avatar_url = null where id = $1`, [OTHER])
   })
+
+  // Known gap: the trigger cannot know the storage host, so it accepts any address that contains the folder.
+  // getPublicPage() (ownAvatarUrl) is what keeps such an address off the public page.
+  it("cannot tell another site from our storage, which is why public pages check the host", async () => {
+    const elsewhere = `https://evil.example/pixel.gif?/storage/v1/object/public/avatars/${OTHER}/x`
+    const [row] = await as<{ avatar_url: string }>(OTHER, `update public.profiles set avatar_url = $1 where id = $2 returning avatar_url`, [elsewhere, OTHER])
+    expect(row.avatar_url).toBe(elsewhere)
+    await as(OTHER, `update public.profiles set avatar_url = null where id = $1`, [OTHER])
+  })
 })
 
 describe("demo account", () => {
