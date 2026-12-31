@@ -1,13 +1,20 @@
 // Creates or resets the public demo account (Maya Okafor, @mayamakes): profile, links and 90 days of clicks.
-// Safe to run again; it wipes the demo's links and clicks first. Usage: npm run seed:demo
-import { createClient } from "@supabase/supabase-js"
+// Safe to run again: it replaces the demo's own rows and touches nothing else.
+//
+//   npm run seed:demo                # the local database (next dev, npm run preview)
+//   npm run seed:demo -- --remote    # the live one; scripts/deploy.mjs does this when the demo is missing or stale
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-const secret = process.env.SUPABASE_SECRET_KEY
-if (!url || !secret) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY are required")
-const admin = createClient(url, secret, { auth: { persistSession: false } })
+const target = process.argv.includes("--remote") ? "--remote" : "--local"
 
-const EMAIL = process.env.DEMO_EMAIL ?? "demo@example.com"
+// Fixed ids, so pages cached before a reset keep counting clicks on links that still exist.
+const USER_ID = "de300000-0000-4000-8000-000000000000"
+const linkId = (index) => `de300000-0000-4000-8000-00000000000${index + 1}`
+
+const EMAIL = "demo@example.com"
 const USERNAME = "mayamakes"
 const DAYS = 90
 const LAUNCH = 21 // days ago the autumn collection went live
@@ -22,47 +29,25 @@ const pick = (weights) => {
   return weights.at(-1)[0]
 }
 
-async function findOrCreateUser() {
-  for (let page = 1; page < 50; page++) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 })
-    if (error) throw error
-    const found = data.users.find((user) => user.email === EMAIL)
-    if (found) return found.id
-    if (data.users.length < 200) break
-  }
-  const { data, error } = await admin.auth.admin.createUser({
-    email: EMAIL,
-    email_confirm: true,
-    password: crypto.randomUUID(), // never used: /demo signs in with a one-time link
-    user_metadata: { username: USERNAME, full_name: "Maya Okafor" },
-  })
-  if (error) throw error
-  return data.user.id
+const text = (value) => (value === null ? "null" : `'${String(value).replaceAll("'", "''")}'`)
+const now = new Date().toISOString()
+
+const socials = [
+  { platform: "instagram", url: "https://instagram.com/mayamakes" },
+  { platform: "tiktok", url: "https://tiktok.com/@mayamakes" },
+  { platform: "youtube", url: "https://youtube.com/@mayamakes" },
+  { platform: "pinterest", url: "https://pinterest.com/mayamakes" },
+]
+const profile = {
+  username: USERNAME,
+  display_name: "Maya Okafor",
+  bio: "Wheel-thrown stoneware from a tiny studio in Lisbon. New batch every season, classes every weekend.",
+  avatar_url: "/demo/maya.svg",
+  theme_id: "clean-slate",
+  socials: JSON.stringify(socials),
+  plan: "pro",
+  updated_at: now,
 }
-
-const userId = await findOrCreateUser()
-
-const { error: profileError } = await admin
-  .from("profiles")
-  .update({
-    username: USERNAME,
-    display_name: "Maya Okafor",
-    bio: "Wheel-thrown stoneware from a tiny studio in Lisbon. New batch every season, classes every weekend.",
-    avatar_url: "/demo/maya.svg",
-    theme_id: "clean-slate",
-    plan: "pro",
-    is_demo: true,
-    socials: [
-      { platform: "instagram", url: "https://instagram.com/mayamakes" },
-      { platform: "tiktok", url: "https://tiktok.com/@mayamakes" },
-      { platform: "youtube", url: "https://youtube.com/@mayamakes" },
-      { platform: "pinterest", url: "https://pinterest.com/mayamakes" },
-    ],
-  })
-  .eq("id", userId)
-if (profileError) throw profileError
-
-await admin.from("links").delete().eq("user_id", userId) // clicks go with them (on delete cascade)
 
 const linkRows = [
   { title: "The autumn collection is live", url: "https://mayamakes.shop/autumn", layout: "featured", enabled: true, weight: 34 },
@@ -72,13 +57,6 @@ const linkRows = [
   { title: "Letters from the studio", url: "https://mayamakes.substack.com", layout: "classic", enabled: true, weight: 9 },
   { title: "What I throw pots to", url: "https://open.spotify.com/playlist/mayamakes", layout: "classic", enabled: false, weight: 4 },
 ]
-const { data: links, error: linksError } = await admin
-  .from("links")
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- weight only drives the fake clicks
-  .insert(linkRows.map(({ weight, ...row }, position) => ({ ...row, position, user_id: userId })))
-  .select("id")
-if (linksError) throw linksError
-
 const referrers = [["instagram.com", 55], ["tiktok.com", 20], [null, 13], ["youtube.com", 7], ["t.co", 3], ["pinterest.com", 2]]
 const countries = [["PT", 32], ["GB", 16], ["US", 15], ["DE", 9], ["BR", 8], ["ES", 6], ["FR", 5], ["NL", 4], ["TR", 3], ["JP", 2]]
 // Evenings and lunch breaks, when people scroll.
@@ -101,19 +79,36 @@ for (let daysAgo = DAYS - 1; daysAgo >= 0; daysAgo--) {
       index,
       index === 0 ? (daysAgo > LAUNCH ? row.weight * 0.3 : row.weight * 1.6) : index === 5 && daysAgo < 30 ? 0 : row.weight,
     ])
-    clicks.push({
-      link_id: links[pick(linkWeights)].id,
-      user_id: userId,
-      created_at: at.toISOString(),
-      referrer_host: pick(referrers),
-      country: pick(countries),
-    })
+    clicks.push([linkId(pick(linkWeights)), USER_ID, at.toISOString(), pick(referrers), pick(countries)])
   }
 }
 
-for (let i = 0; i < clicks.length; i += 1000) {
-  const { error } = await admin.from("clicks").insert(clicks.slice(i, i + 1000))
-  if (error) throw error
+// No password: /demo is the only way in.
+const columns = Object.keys(profile)
+const statements = [
+  `insert into users (id, email, created_at) values (${text(USER_ID)}, ${text(EMAIL)}, ${text(now)}) on conflict (id) do nothing`,
+  `insert into profiles (id, is_demo, created_at, ${columns.join(", ")})
+   values (${text(USER_ID)}, 1, ${text(now)}, ${Object.values(profile).map(text).join(", ")})
+   on conflict (id) do update set ${columns.map((column) => `${column} = excluded.${column}`).join(", ")}`,
+  `delete from links where user_id = ${text(USER_ID)}`, // clicks go with them (on delete cascade)
+  ...linkRows.map(
+    (row, position) =>
+      `insert into links (id, user_id, title, url, layout, enabled, position, created_at)
+       values (${[linkId(position), USER_ID, row.title, row.url, row.layout].map(text).join(", ")}, ${Number(row.enabled)}, ${position}, ${text(now)})`
+  ),
+]
+// D1 takes statements of up to 100 KB; 400 clicks are about half of that.
+for (let i = 0; i < clicks.length; i += 400) {
+  const rows = clicks.slice(i, i + 400).map((click) => `(${click.map(text).join(",")})`)
+  statements.push(`insert into clicks (link_id, user_id, created_at, referrer_host, country) values\n${rows.join(",\n")}`)
 }
 
-console.log(`Demo ready: @${USERNAME} (${EMAIL}), ${links.length} links, ${clicks.length} clicks over ${DAYS} days`)
+const file = path.join(os.tmpdir(), `porch-demo-${process.pid}.sql`)
+fs.writeFileSync(file, `${statements.join(";\n")};\n`)
+try {
+  execFileSync("npx", ["wrangler", "d1", "execute", "DB", target, "--yes", "--file", file], { stdio: ["ignore", "ignore", "inherit"] })
+} finally {
+  fs.rmSync(file)
+}
+
+console.log(`Demo ready (${target.slice(2)}): @${USERNAME}, ${linkRows.length} links, ${clicks.length} clicks over ${DAYS} days`)

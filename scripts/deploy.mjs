@@ -3,8 +3,8 @@
 //   node scripts/deploy.mjs          # dry run: show what would happen
 //   node scripts/deploy.mjs --yes    # do it
 //
-// Needs: `wrangler login` done, and in .env.local the Supabase and Stripe keys, SUPABASE_ACCESS_TOKEN
-// (to update auth redirect URLs) and STRIPE_PRO_PRICE_ID. Steps are idempotent; running it again redeploys.
+// Needs: `wrangler login` done. Stripe and GitHub values are uploaded from .env.local when it has them; without
+// them whatever the Worker already holds is left alone. Steps are idempotent; running it again redeploys.
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -16,6 +16,7 @@ import { customDomain } from "./custom-domain.mjs"
 
 const apply = process.argv.includes("--yes")
 const WORKER = "porch"
+const DATABASE = "porch"
 const KV = { NEXT_INC_CACHE_KV: "porch-next-inc-cache", NEXT_TAG_CACHE_KV: "porch-next-tag-cache" }
 const WEBHOOK_EVENTS = [
   "checkout.session.completed",
@@ -25,23 +26,36 @@ const WEBHOOK_EVENTS = [
   "customer.subscription.paused",
   "customer.subscription.resumed",
 ]
-// Runtime secrets for the Worker. NEXT_PUBLIC_* values are baked in at build time instead.
-const SECRET_NAMES = ["SUPABASE_SECRET_KEY", "STRIPE_SECRET_KEY", "STRIPE_PRO_PRICE_ID"]
+// Runtime secrets for the Worker, by feature: each group is uploaded whole or not at all.
+const STRIPE_SECRETS = ["STRIPE_SECRET_KEY", "STRIPE_PRO_PRICE_ID"]
+const GITHUB_SECRETS = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]
 
 const env = Object.fromEntries(
-  fs
-    .readFileSync(".env.local", "utf8")
+  (fs.existsSync(".env.local") ? fs.readFileSync(".env.local", "utf8") : "")
     .split("\n")
-    .filter((line) => /^[A-Z_]+=/.test(line))
+    .filter((line) => /^[A-Z_]+=./.test(line))
     .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])
 )
-for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ACCESS_TOKEN", ...SECRET_NAMES]) {
-  if (!env[name]) throw new Error(`${name} is missing from .env.local`)
+const inEnv = (names) => {
+  const found = names.filter((name) => env[name])
+  if (found.length && found.length < names.length) throw new Error(`.env.local needs all of ${names.join(", ")}, or none`)
+  return found.length > 0
 }
-if (!env.STRIPE_SECRET_KEY.startsWith("sk_test_")) throw new Error("Porch only deploys with a Stripe test key")
+const localStripe = inEnv(STRIPE_SECRETS)
+const localGitHub = inEnv(GITHUB_SECRETS)
+if (localStripe && !env.STRIPE_SECRET_KEY.startsWith("sk_test_")) throw new Error("Porch only deploys with a Stripe test key")
 
 const step = (message) => console.log(`\n${apply ? "▶" : "•"} ${message}`)
 const wrangler = (...args) => execFileSync("npx", ["wrangler", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+
+/** Names only; Cloudflare never shows a secret's value. Empty before the first deploy, when there is no Worker. */
+function secretNames() {
+  try {
+    return JSON.parse(wrangler("secret", "list", "--name", WORKER)).map((secret) => secret.name)
+  } catch {
+    return []
+  }
+}
 
 // 1. Where the Worker will live.
 const account = JSON.parse(wrangler("whoami", "--json")).accounts[0]
@@ -74,64 +88,85 @@ for (const [binding, title] of Object.entries(KV)) {
   }
   if (id) config = config.replace(new RegExp(`("binding": "${binding}", "id": ")[^"]+(")`), `$1${id}$2`)
 }
-if (apply) fs.writeFileSync("wrangler.jsonc", config)
 
-// 3. Stripe webhook endpoint for the live URL. After a domain change the existing endpoint is moved instead of
-// replaced: it keeps its signing secret, and only moves once the new address answers (step 7).
-const stripe = new Stripe(env.STRIPE_SECRET_KEY)
+// 3. The D1 database: create it once, bring its schema up to date, and seed the demo when it needs it.
+const findDatabase = () => JSON.parse(wrangler("d1", "list", "--json")).find((db) => db.name === DATABASE)?.uuid
+let databaseId = findDatabase()
+step(databaseId ? `D1 database ${DATABASE} exists (${databaseId})` : `Create D1 database ${DATABASE}`)
+if (apply) {
+  if (!databaseId) {
+    wrangler("d1", "create", DATABASE)
+    databaseId = findDatabase()
+    if (!databaseId) throw new Error(`Created the D1 database ${DATABASE}, but it is not in the list yet. Run this again.`)
+  }
+  config = config.replace(/("database_id": ")[^"]+(")/, `$1${databaseId}$2`)
+  fs.writeFileSync("wrangler.jsonc", config)
+}
+step("Apply the migrations in migrations/")
+if (apply) execFileSync("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--remote"], { stdio: ["ignore", "inherit", "inherit"] })
+
+// A reset writes some 30,000 rows and the free plan allows 100,000 a day, so not on every deploy.
+step("Seed the demo account if it is missing or has no clicks from the last week")
+if (apply) {
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
+  const query = `select count(*) as recent from clicks where created_at >= '${weekAgo}' and user_id = (select id from profiles where is_demo = 1)`
+  const [{ results }] = JSON.parse(wrangler("d1", "execute", "DB", "--remote", "--json", "--command", query))
+  if (results[0].recent < 100) execFileSync("node", ["scripts/seed-demo.mjs", "--remote"], { stdio: "inherit" })
+  else console.log("  The demo is fresh; left as it is.")
+}
+
+// 4. Stripe webhook endpoint for the live URL. After a domain change the existing endpoint is moved instead of
+// replaced: it keeps its signing secret, and only moves once the new address answers (step 7). Until then the old
+// address keeps working, because next.config.ts never redirects /api.
+const onWorker = new Set(secretNames())
+const secrets = {}
 const webhookUrl = `${site}/api/stripe/webhook`
-const oldWebhookUrl = `${workersDev}/api/stripe/webhook`
-const endpoints = await stripe.webhookEndpoints.list({ limit: 100 })
-let webhookSecret = null
+let stripe = null
 let webhookToMove = null
-const endpoint = endpoints.data.find((e) => e.url === webhookUrl)
-if (endpoint) {
-  step(`Stripe webhook exists for ${webhookUrl} (secret already on the Worker)`)
-} else if ((webhookToMove = endpoints.data.find((e) => e.url === oldWebhookUrl))) {
-  step(`After the deploy, move the Stripe webhook from ${oldWebhookUrl} to ${webhookUrl} (same secret)`)
+if (localStripe) {
+  stripe = new Stripe(env.STRIPE_SECRET_KEY)
+  const oldWebhookUrl = `${workersDev}/api/stripe/webhook`
+  const endpoints = await stripe.webhookEndpoints.list({ limit: 100 })
+  if (endpoints.data.some((e) => e.url === webhookUrl)) {
+    step(`Stripe webhook exists for ${webhookUrl} (secret already on the Worker)`)
+  } else if ((webhookToMove = endpoints.data.find((e) => e.url === oldWebhookUrl))) {
+    step(`After the deploy, move the Stripe webhook from ${oldWebhookUrl} to ${webhookUrl} (same secret)`)
+  } else {
+    step(`Create Stripe webhook ${webhookUrl}`)
+    if (apply) {
+      const created = await stripe.webhookEndpoints.create({ url: webhookUrl, enabled_events: WEBHOOK_EVENTS })
+      secrets.STRIPE_WEBHOOK_SECRET = created.secret
+    }
+  }
 } else {
-  step(`Create Stripe webhook ${webhookUrl}`)
+  step("Skipped the Stripe webhook: no Stripe keys in .env.local")
+  const missing = [...STRIPE_SECRETS, "STRIPE_WEBHOOK_SECRET"].filter((name) => !onWorker.has(name))
+  console.log(missing.length ? `  Billing will be off: the Worker has no ${missing.join(", ")}.` : "  The Worker keeps the Stripe secrets it has.")
+}
+
+// 5. Secrets.
+for (const name of [...(localStripe ? STRIPE_SECRETS : []), ...(localGitHub ? GITHUB_SECRETS : [])]) secrets[name] = env[name]
+if (Object.keys(secrets).length) {
+  step(`Upload Worker secrets: ${Object.keys(secrets).join(", ")}`)
   if (apply) {
-    const created = await stripe.webhookEndpoints.create({ url: webhookUrl, enabled_events: WEBHOOK_EVENTS })
-    webhookSecret = created.secret
+    const file = path.join(os.tmpdir(), `porch-secrets-${process.pid}.json`)
+    fs.writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 })
+    try {
+      wrangler("secret", "bulk", file, "--name", WORKER)
+    } finally {
+      fs.rmSync(file)
+    }
   }
+} else {
+  step("No secrets to upload")
 }
-
-// 4. Secrets.
-const secrets = Object.fromEntries(SECRET_NAMES.map((name) => [name, env[name]]))
-if (webhookSecret) secrets.STRIPE_WEBHOOK_SECRET = webhookSecret
-step(`Upload Worker secrets: ${Object.keys(secrets).join(", ")}`)
-if (apply) {
-  const file = path.join(os.tmpdir(), `porch-secrets-${process.pid}.json`)
-  fs.writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 })
-  try {
-    wrangler("secret", "bulk", file, "--name", WORKER)
-  } finally {
-    fs.rmSync(file)
-  }
-}
-
-// 5. Supabase auth: the live site becomes the Site URL; localhost and tunnels stay allowed.
-const ref = new URL(env.NEXT_PUBLIC_SUPABASE_URL).hostname.split(".")[0]
-const authUrl = `https://api.supabase.com/v1/projects/${ref}/config/auth`
-const authHeaders = { Authorization: `Bearer ${env.SUPABASE_ACCESS_TOKEN}`, "Content-Type": "application/json" }
-const auth = await (await fetch(authUrl, { headers: authHeaders })).json()
-const allow = new Set((auth.uri_allow_list ?? "").split(",").filter(Boolean))
-allow.add(`${site}/**`)
-step(`Supabase auth: site_url=${site}, redirect URLs=${[...allow].join(", ")}`)
-if (apply) {
-  const res = await fetch(authUrl, {
-    method: "PATCH",
-    headers: authHeaders,
-    body: JSON.stringify({ site_url: site, uri_allow_list: [...allow].join(",") }),
-  })
-  if (!res.ok) throw new Error(`Supabase auth update failed: ${res.status}`)
-}
+const github = localGitHub || GITHUB_SECRETS.every((name) => onWorker.has(name))
+step(`"Continue with GitHub" is ${github ? "on" : `off (needs ${GITHUB_SECRETS.join(" and ")})`}`)
 
 // 6. Build (public URL baked in) and deploy.
 step("Build with OpenNext and deploy")
 if (apply) {
-  const buildEnv = { ...process.env, ...env, NEXT_PUBLIC_SITE_URL: site, DEV_TUNNEL_HOST: "" }
+  const buildEnv = { ...process.env, ...env, NEXT_PUBLIC_SITE_URL: site, GITHUB_LOGIN: github ? "1" : "", DEV_TUNNEL_HOST: "" }
   execFileSync("npx", ["opennextjs-cloudflare", "build"], { stdio: "inherit", env: buildEnv })
   // The landing page is fully static. As a plain asset, Cloudflare serves it before the Worker runs at all,
   // which saves ~20 ms of Worker CPU per visit (the free plan allows 10 ms per request).
