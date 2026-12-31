@@ -3,7 +3,7 @@
 [![CI](https://github.com/Emircyn/porch/actions/workflows/ci.yml/badge.svg)](https://github.com/Emircyn/porch/actions/workflows/ci.yml)
 
 A link-in-bio page builder: sign up, add your photo, links and a theme, and share one short address.
-Built from idea to working MVP with Next.js, Supabase and Stripe, deployed on Cloudflare Workers.
+Built from idea to working MVP with Next.js and Stripe, on Cloudflare Workers with its own small backend on D1.
 
 **Live:** [porch.emircyn.com](https://porch.emircyn.com) · **One-click demo account:** [/demo](https://porch.emircyn.com/demo) (no sign-up) · Test card: `4242 4242 4242 4242`
 
@@ -62,15 +62,28 @@ The public page follows the visitor's own light or dark setting:
 
 ## Stack
 
-Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Supabase (Postgres, Auth, Storage) ·
+Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Cloudflare D1 (SQLite) ·
 Stripe · Cloudflare Workers via OpenNext · Vitest · dnd-kit · Recharts · Magic UI
 
 ## Decisions worth a look
 
-- **The database enforces the plan, not just the UI.** The 5-link limit, Pro-only themes and "users can't
-  change their own plan" live in Postgres triggers, column grants and row-level security
-  (`supabase/migrations`). Visitors can't read any table; public pages come from one `security definer`
-  function. Tested against a real Postgres (PGlite) in `tests/db.test.ts`.
+- **One Worker and one database, nothing else to keep alive.** Accounts, sessions, pages, clicks and profile photos
+  all live in Cloudflare D1, reached through the Worker's own binding. (Porch started on Supabase; its free project
+  was paused for inactivity and took the live demo down with it.)
+- **One module holds every rule.** `src/lib/db` is the only code that talks to the database: plain SQL, no ORM.
+  Plan limits, "only your own links" and the read-only demo sit in the `WHERE` clause of the write they guard, so a
+  rule and its write are one atomic statement and two parallel requests can't slip a sixth link in. The user id
+  always comes from the session. Tested on a real local D1 with the real migrations (`tests/db.test.ts`).
+- **Sign-in is our own, and small.** Opaque random tokens in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie; the
+  database keeps only their SHA-256. Sessions last 30 days from the last visit. Wrong e-mails cost the same time
+  and give the same message as wrong passwords, and attempts are rate-limited per visitor and per account.
+- **Password hashing is a compromise, on purpose.** scrypt with N=4096, r=8, p=1 (4 MiB) takes about 5 ms of CPU in
+  the Workers runtime (measured locally, on a Ryzen 5 5600X), half of the free plan's 10 ms per request. OWASP
+  recommends at least 20 times that work, so a stolen database would be cheaper to attack than it should be. The
+  parameters are stored in each hash: raise `N` in `src/lib/auth/password.ts` on a paid plan and every password is re-hashed at its next sign-in.
+- **No e-mail is sent.** There is no mail provider, so signing up signs you in without confirming the address, and
+  there is no "forgot password". Because addresses are unverified, GitHub sign-in never joins an existing password
+  account with the same e-mail.
 - **Stripe webhooks are the only thing that changes a plan.** Each event re-reads the subscription from Stripe,
   so events arriving late, twice or out of order can't undo newer state (`src/lib/stripe-webhook.ts`).
   Signatures are checked with WebCrypto so it runs on Workers.
@@ -88,29 +101,36 @@ Stripe · Cloudflare Workers via OpenNext · Vitest · dnd-kit · Recharts · Ma
 - **It runs on the Workers free plan (10 ms of CPU per request).** Measured on the live Worker and cut down
   route by route: the landing page is a plain asset (no Worker at all), login and sign-up are static, public
   pages stay cached for a day and refresh on edit, the dashboard editor renders in the browser, and dashboard
-  links don't prefetch. Warm requests now take 5–14 ms of CPU; only cold starts go over, which the free plan
-  tolerates when they are occasional.
-- **The Worker went from 2.65 MiB to 1.64 MiB** (gzip) to fit the free plan's 3 MiB: `zod/mini`, no Supabase
-  client in the browser, and a webpack build so shared modules aren't duplicated per route.
-- **The demo can't be vandalised.** Its editor runs locally, and database triggers refuse writes to the demo
-  account even with the demo's own token.
+  links don't prefetch. Warm requests took 5–14 ms of CPU (measured before the move to D1); only cold starts go
+  over, which the free plan tolerates when they are occasional.
+- **The Worker went from 2.65 MiB to 1.67 MiB** (gzip) to fit the free plan's 3 MiB: `zod/mini`, no database
+  client library, and a webpack build so shared modules aren't duplicated per route.
+- **The demo can't be vandalised.** Its editor runs locally, and the data layer refuses every write and upload
+  from the demo account even when its server actions are called directly.
 
 ## Run it locally
 
 ```bash
 npm install
-cp .env.example .env.local        # fill in Supabase and Stripe (test mode) keys
-npm run db:push                   # apply supabase/migrations
-npx dotenv -e .env.local -- node scripts/stripe-setup.mjs   # creates the Pro price; copy the id into .env.local
-npm run seed:demo                 # optional: the demo account
+npm run db:migrate                # creates the local D1 database from migrations/
+npm run seed:demo                 # the demo account
 npm run dev
 ```
+
+That is a working copy: no accounts or keys needed. For billing, `cp .env.example .env.local`, fill in Stripe
+test keys and run `npx dotenv -e .env.local -- node scripts/stripe-setup.mjs`, which creates the Pro price; copy its id
+into the same file. "Continue with GitHub" appears once `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set.
+`npm run preview` runs the production build in the Workers runtime with the same local database (it reads keys from
+`.dev.vars`).
+
+The local database belongs to the `database_id` in `wrangler.jsonc`. When that id changes (the first deploy writes the
+real one), run the two database commands again.
 
 For local webhooks: `stripe listen --forward-to localhost:3000/api/stripe/webhook`, then put the printed
 secret in `STRIPE_WEBHOOK_SECRET`.
 
 ```bash
-npm test          # 83 tests: webhooks, plan rules on Postgres, helpers
+npm test          # 98 tests: the data layer and sign-in on D1, webhooks, helpers
 npm run lint
 npm run typecheck
 ```
@@ -119,10 +139,18 @@ The same three run in CI on every push and pull request.
 
 ## Deploy
 
-`npm run deploy` shows the plan and changes nothing; `npm run deploy -- --yes` creates the KV namespaces for
-the page cache, registers the Stripe webhook for the live URL, uploads secrets, points Supabase auth at the
-live site, builds and deploys to Cloudflare Workers. The live address is the custom domain in `wrangler.jsonc`
-(remove that route to use the Worker's workers.dev address). It needs `wrangler login` and the keys in `.env.local`.
+`npm run deploy` shows the plan and changes nothing; `npm run deploy -- --yes` creates the D1 database and the KV
+namespaces for the page cache and writes their ids into `wrangler.jsonc` (commit that change), applies the migrations,
+seeds the demo when it is missing or stale, builds and deploys to Cloudflare Workers. The live address is the custom
+domain in `wrangler.jsonc` (remove that route to use the Worker's workers.dev address). All it needs is
+`wrangler login`.
+
+- **Stripe:** with the keys in `.env.local` it also uploads them and registers the webhook for the live URL. Without
+  them it leaves the Worker's existing secrets and the webhook alone.
+- **GitHub sign-in:** create an [OAuth app](https://github.com/settings/developers) with the callback
+  `https://<your site>/auth/callback`, then either put its id and secret in `.env.local` or set both with
+  `wrangler secret put`, and deploy again. The login page is static, so the button is decided at build time.
+- **A fresh demo:** `npm run seed:demo -- --remote` resets it with 90 days of clicks up to today.
 
 ## Credits
 
