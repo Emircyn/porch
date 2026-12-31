@@ -21,6 +21,16 @@
 			"service": "porch"
 		}
 	],
+	// The whole backend: accounts, sessions, pages, clicks and photos. Schema in migrations/, queries in src/lib/db.
+	// scripts/deploy.mjs creates the database and writes its real id here; the placeholder works locally.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "porch",
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		}
+	],
 	// ISR cache for public pages (see open-next.config.ts). scripts/deploy.mjs creates the namespaces and
 	// writes their real ids here; the placeholders work for local previews.
 	"kv_namespaces": [
