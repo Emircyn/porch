@@ -4,6 +4,9 @@
 	"name": "porch",
 	"compatibility_date": "2026-09-29",
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	// Without this, esbuild wraps functions in a __name() helper; next-themes inlines one of them into the page,
+	// where the helper does not exist, and the browser logs "__name is not defined".
+	"keep_names": false,
 	"assets": {
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"
@@ -27,7 +30,7 @@
 		{
 			"binding": "DB",
 			"database_name": "porch",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "2c835956-4ec6-4ae2-a43c-0de3fa996d2e",
 			"migrations_dir": "migrations"
 		}
 	],
