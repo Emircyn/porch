@@ -1,6 +1,6 @@
 import type Stripe from "stripe"
 
-import type { Plan } from "@/lib/supabase/types"
+import type { Plan } from "@/lib/db/profiles"
 
 /**
  * Pro while Stripe still expects the subscription to be paid: active, in a trial, or past due while Stripe

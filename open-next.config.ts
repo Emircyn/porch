@@ -12,8 +12,8 @@ const config = defineCloudflareConfig({
   queue: doQueue,
 })
 
-// Webpack instead of Turbopack for the production build: Turbopack copies the Supabase client into every
-// route's server chunk, which pushes the Worker towards the 3 MiB limit of the free plan.
+// Webpack instead of Turbopack for the production build: Turbopack copies shared modules into every route's server
+// chunk, which makes the Worker about 10% larger (1.84 MiB against 1.67; the free plan's limit is 3).
 config.buildCommand = "npx next build --webpack"
 
 export default config

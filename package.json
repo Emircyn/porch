@@ -2,7 +2,7 @@
   "name": "porch",
   "version": "0.1.0",
   "private": true,
-  "description": "Link-in-bio page builder: Next.js, shadcn/ui, Supabase and Stripe on Cloudflare Workers.",
+  "description": "Link-in-bio page builder: Next.js, shadcn/ui, D1 and Stripe on Cloudflare Workers.",
   "license": "MIT",
   "author": "Emircan Erdemci",
   "repository": {
@@ -12,16 +12,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "db:push": "dotenv -e .env.local -- sh -c 'supabase db push --db-url \"$SUPABASE_DB_URL\"'",
-    "db:types": "dotenv -e .env.local -- sh -c 'supabase gen types typescript --db-url \"$SUPABASE_DB_URL\" --schema public > src/lib/supabase/database.types.ts'",
-    "seed:demo": "dotenv -e .env.local -- node scripts/seed-demo.mjs",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "seed:demo": "node scripts/seed-demo.mjs",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "node scripts/deploy.mjs",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "og:build": "node scripts/build-og-images.mjs"
   },
   "dependencies": {
@@ -30,8 +27,6 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@opennextjs/cloudflare": "^1.20.7",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.117.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
     "lucide-react": "^1.49.0",
@@ -50,7 +45,6 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^22.20.4",
     "@types/react": "^19",
@@ -60,7 +54,6 @@
     "eslint-config-next": "16.3.7",
     "playwright": "^1.63.0",
     "shadcn": "^4.21.0",
-    "supabase": "^2.118.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.0.2",

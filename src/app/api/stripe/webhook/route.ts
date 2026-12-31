@@ -1,7 +1,8 @@
 import { revalidatePath } from "next/cache"
 import type Stripe from "stripe"
 
-import { createAdminClient } from "@/lib/supabase/admin"
+import { saveBilling } from "@/lib/db/billing"
+import { getDb } from "@/lib/db/client"
 import { cryptoProvider, getStripe } from "@/lib/stripe"
 import { handleStripeEvent, type WebhookDeps } from "@/lib/stripe-webhook"
 
@@ -19,23 +20,9 @@ export async function POST(request: Request) {
     return new Response("Invalid signature", { status: 400 })
   }
 
-  const admin = createAdminClient()
   const deps: WebhookDeps = {
     getSubscription: (id) => stripe.subscriptions.retrieve(id),
-    async saveBilling(update, userId) {
-      // Match on the customer first; fall back to the user id we put in the checkout metadata.
-      const byCustomer = await admin
-        .from("profiles")
-        .update(update)
-        .eq("stripe_customer_id", update.stripe_customer_id)
-        .select("username")
-      if (byCustomer.error) throw byCustomer.error
-      if (byCustomer.data.length) return byCustomer.data[0]
-      if (!userId) return null
-      const byUser = await admin.from("profiles").update(update).eq("id", userId).select("username")
-      if (byUser.error) throw byUser.error
-      return byUser.data[0] ?? null
-    },
+    saveBilling: (update, userId) => saveBilling(getDb(), update, userId),
   }
 
   try {

@@ -1,6 +1,6 @@
 import * as z from "zod/mini"
 
-// Keep in sync with public.is_reserved_username() in supabase/migrations.
+// Every path the app itself uses, so nobody can take it as a page name.
 const reserved = new Set([
   "about", "account", "admin", "api", "app", "auth", "billing", "blog", "dashboard", "demo", "editor", "help",
   "home", "login", "logout", "onboarding", "porch", "pricing", "privacy", "r", "settings", "signin", "signup",

@@ -8,12 +8,12 @@ import { GitHubButton } from "../github-button"
 import { LoginForm } from "./login-form"
 
 const linkErrors: Record<string, string> = {
-  link: "That link has expired or was already used. Log in, or sign up again.",
   oauth: "GitHub sign-in isn't available right now. Use your e-mail instead.",
+  email: "An account with your GitHub e-mail already exists. Log in with its password.",
   demo: "The demo account is taking a break. Try again in a minute, or sign up for your own page.",
 }
 
-export function LoginContent({ next, error }: { next?: string; error?: string }) {
+export function LoginContent({ github, next, error }: { github: boolean; next?: string; error?: string }) {
   const errorMessage = error ? linkErrors[error] : undefined
   return (
     <>
@@ -22,15 +22,19 @@ export function LoginContent({ next, error }: { next?: string; error?: string })
           {errorMessage}
         </p>
       ) : null}
-      <GitHubButton next={next} />
-      <FieldSeparator>or</FieldSeparator>
+      {github ? (
+        <>
+          <GitHubButton next={next} />
+          <FieldSeparator>or</FieldSeparator>
+        </>
+      ) : null}
       <LoginForm next={next} />
     </>
   )
 }
 
 /** Reads ?next= and ?error= in the browser, so the login page itself can be static. */
-export function LoginWithParams() {
+export function LoginWithParams({ github }: { github: boolean }) {
   const params = useSearchParams()
-  return <LoginContent next={params.get("next") ?? undefined} error={params.get("error") ?? undefined} />
+  return <LoginContent github={github} next={params.get("next") ?? undefined} error={params.get("error") ?? undefined} />
 }

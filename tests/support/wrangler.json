@@ -1,0 +1,5 @@
+{
+  "name": "porch-tests",
+  "compatibility_date": "2026-09-29",
+  "d1_databases": [{ "binding": "DB", "database_name": "test", "database_id": "test" }]
+}

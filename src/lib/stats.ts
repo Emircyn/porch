@@ -1,16 +1,9 @@
 import "server-only"
 
 import type { ClickStats } from "@/components/editor/analytics-panel"
+import { getDb } from "@/lib/db/client"
+import { getClickStats } from "@/lib/db/stats"
 import { platformForUrl } from "@/lib/platforms"
-import type { createClient } from "@/lib/supabase/server"
-
-type RawStats = {
-  daily: { day: string; clicks: number }[]
-  perLink: { linkId: string; clicks: number }[]
-  referrers: { host: string | null; clicks: number }[]
-  countries: { code: string; clicks: number }[]
-  total: number
-}
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" })
 
@@ -20,10 +13,9 @@ function sourceName(host: string | null) {
 }
 
 /** Pro stats for the signed-in user, shaped for the analytics panel. Null when not Pro or on error. */
-export async function loadStats(supabase: Awaited<ReturnType<typeof createClient>>): Promise<ClickStats | null> {
-  const { data, error } = await supabase.rpc("get_click_stats", { days: 30 })
-  if (error || !data) return null
-  const raw = data as unknown as RawStats
+export async function loadStats(userId: string): Promise<ClickStats | null> {
+  const raw = await getClickStats(getDb(), userId).catch(() => null)
+  if (!raw) return null
   const total = Math.max(1, raw.total)
   return {
     daily: raw.daily,

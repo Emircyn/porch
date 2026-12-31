@@ -17,5 +17,5 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      # Plan limits, row-level security and webhook handling, against an in-memory Postgres (no secrets needed).
+      # The data layer and sign-in against an in-memory D1, plus webhook handling (no secrets needed).
       - run: npm test

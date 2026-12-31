@@ -57,7 +57,7 @@ export type EditorPersistence = Pick<
   | "saveProfile"
   | "saveTheme"
   | "saveSocials"
-  | "saveAvatar"
+  | "removeAvatarPhoto"
   | "uploadAvatarPhoto"
   | "addLink"
   | "updateLink"
@@ -146,7 +146,7 @@ export function Editor({ initialState, plan, stats, persistence, demo = false, c
 
   async function changeAvatar(file: File | null) {
     if (!file) {
-      change({ type: "avatar", avatarUrl: null }, (p) => p.saveAvatar(null))
+      change({ type: "avatar", avatarUrl: null }, (p) => p.removeAvatarPhoto())
       return
     }
     setUploadingAvatar(true)

@@ -5,7 +5,8 @@ import * as z from "zod/mini"
 
 import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
-import { createAnonClient } from "@/lib/public-page"
+import { getDb } from "@/lib/db/client"
+import { reportPage } from "@/lib/db/public"
 
 export const metadata: Metadata = { title: "Report a page", robots: { index: false } }
 
@@ -35,13 +36,13 @@ async function report(formData: FormData) {
     const name = z.string().check(z.regex(/^[a-z0-9_.]{3,30}$/i)).safeParse(formData.get("username"))
     redirect(name.success ? `/${name.data}/report?error=1` : "/")
   }
-  const { error } = await createAnonClient().rpc("report_page", {
-    page_username: parsed.data.username,
-    report_reason: parsed.data.reason,
-    report_details: parsed.data.details,
-  })
+  const { username, reason, details } = parsed.data
+  const stored = await reportPage(getDb(), username, reason, details).then(
+    () => true,
+    () => false
+  )
   // Don't thank someone for a report that was never stored.
-  redirect(`/${parsed.data.username}/report?${error ? "error=send" : "sent=1"}`)
+  redirect(`/${username}/report?${stored ? "sent=1" : "error=send"}`)
 }
 
 // A plain form and a server action: works without JavaScript, like the rest of the public side.

@@ -66,23 +66,23 @@ describe("safeNext", () => {
 })
 
 describe("ownAvatarUrl", () => {
-  const storage = "https://x.supabase.co"
-  const own = `${storage}/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/avatar.webp?v=1`
+  const own = "/api/avatars/00000000-0000-4000-8000-00000000000a?v=1767200000000"
 
-  it("keeps photos from Porch's avatars bucket and the bundled demo images", () => {
-    expect(ownAvatarUrl(own, storage)).toBe(own)
-    expect(ownAvatarUrl("/demo/maya.svg", storage)).toBe("/demo/maya.svg")
-    expect(ownAvatarUrl(null, storage)).toBeNull()
+  it("keeps uploaded photos and the bundled demo images", () => {
+    expect(ownAvatarUrl(own)).toBe(own)
+    expect(ownAvatarUrl("/demo/maya.svg")).toBe("/demo/maya.svg")
+    expect(ownAvatarUrl(null)).toBeNull()
   })
 
-  // The database trigger only looks for the folder somewhere in the address, so these get past it.
   it.each([
-    "https://evil.example/pixel.gif?/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/x",
-    "https://evil.example/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/pixel.gif",
-    "https://x.supabase.co.evil.example/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/a.webp",
+    `https://evil.example${own}`,
+    `//evil.example${own}`,
+    `${own}&next=//evil.example`,
+    "/api/avatars/../click?v=1",
     "//evil.example/demo/x.gif",
     "/demo/../api/click",
-  ])("drops %s", (url) => expect(ownAvatarUrl(url, storage)).toBeNull())
+    "https://x.supabase.co/storage/v1/object/public/avatars/00000000-0000-0000-0000-00000000000a/avatar.webp?v=1",
+  ])("drops %s", (url) => expect(ownAvatarUrl(url)).toBeNull())
 })
 
 describe("themes", () => {

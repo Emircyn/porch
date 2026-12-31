@@ -1,6 +1,7 @@
 import * as z from "zod/mini"
 
-import { createAnonClient } from "@/lib/public-page"
+import { getDb } from "@/lib/db/client"
+import { recordClick } from "@/lib/db/public"
 
 const body = z.object({
   id: z.uuid(),
@@ -23,10 +24,9 @@ export async function POST(request: Request) {
   if (!parsed.success) return new Response(null, { status: 400 })
 
   const country = request.headers.get("cf-ipcountry")
-  await createAnonClient().rpc("record_click", {
-    click_link_id: parsed.data.id,
-    click_referrer_host: parsed.data.ref || undefined,
-    click_country: country && /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : undefined,
+  await recordClick(getDb(), parsed.data.id, {
+    referrerHost: parsed.data.ref,
+    country: country && /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : undefined,
   })
   return new Response(null, { status: 204 })
 }

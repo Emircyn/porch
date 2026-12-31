@@ -1,13 +1,14 @@
 "use server"
 
-import { createClient } from "@/lib/supabase/server"
-import { usernameSchema } from "@/lib/usernames"
+import { getUserId } from "@/lib/auth/session"
+import { getDb } from "@/lib/db/client"
+import { usernameAvailable } from "@/lib/db/profiles"
 
-/** Is this page name free? Runs on the server so the browser doesn't need the Supabase client. */
+/** Is this page name free? Null when the database could not say. */
 export async function isUsernameAvailable(name: string): Promise<boolean | null> {
-  const parsed = usernameSchema.safeParse(name)
-  if (!parsed.success) return false
-  const supabase = await createClient()
-  const { data, error } = await supabase.rpc("username_available", { name: parsed.data })
-  return error ? null : Boolean(data)
+  try {
+    return await usernameAvailable(getDb(), String(name), await getUserId())
+  } catch {
+    return null
+  }
 }

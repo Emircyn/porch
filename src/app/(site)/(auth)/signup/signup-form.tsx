@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckIcon, MailIcon } from "lucide-react"
+import { CheckIcon } from "lucide-react"
 import { useActionState, useState } from "react"
 
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -17,21 +17,6 @@ export function SignupForm({ initialUsername, next }: { initialUsername?: string
   const [state, action] = useActionState<AuthState, FormData>(signUp, null)
   const [username, setUsername] = useState(state?.values?.username ?? initialUsername ?? "")
   const availability = useUsernameAvailability(username)
-
-  if (state?.checkEmail) {
-    return (
-      <div role="status" className="flex flex-col items-start gap-4 rounded-2xl border bg-card p-6">
-        <span className="flex size-11 items-center justify-center rounded-full bg-secondary">
-          <MailIcon aria-hidden="true" className="size-5" />
-        </span>
-        <h2 className="text-xl font-semibold">Check your inbox</h2>
-        <p className="text-muted-foreground">
-          We sent a link to <span className="font-medium text-foreground">{state.checkEmail}</span>. Open it on
-          this device to finish setting up your page.
-        </p>
-      </div>
-    )
-  }
 
   const usernameError =
     state?.fieldErrors?.username ??

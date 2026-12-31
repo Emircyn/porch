@@ -67,7 +67,7 @@ export function ProfileView({
       <div className="mx-auto flex w-full max-w-md flex-col items-center px-5 pt-[calc(3rem+var(--phone-safe-top,0px))] pb-8 text-center">
         <div className="size-24 overflow-hidden rounded-full bg-muted shadow-[var(--page-shadow-md)] ring-4 ring-background">
           {profile.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- avatars come from Supabase Storage at any size
+            // eslint-disable-next-line @next/next/no-img-element -- avatars are already 400 × 400 WebP
             <img src={profile.avatarUrl} alt="" className="size-full object-cover" />
           ) : (
             <span

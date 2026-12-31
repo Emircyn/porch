@@ -17,7 +17,7 @@ const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "long" })
 
 export default async function BillingPage({ searchParams }: PageProps<"/dashboard/billing">) {
   const { profile } = await getCurrentProfile()
-  const { checkout, demo } = await searchParams
+  const { checkout, demo, error } = await searchParams
   const isPro = profile.plan === "pro"
   const until = profile.current_period_end ? dateFormat.format(new Date(profile.current_period_end)) : null
   const waiting = checkout === "success" && !isPro
@@ -44,6 +44,11 @@ export default async function BillingPage({ searchParams }: PageProps<"/dashboar
       {profile.is_demo || demo ? (
         <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
           This is the demo account, so billing is switched off. Sign up to try the real checkout with a test card.
+        </p>
+      ) : null}
+      {error === "stripe" ? (
+        <p role="alert" className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          Billing isn&apos;t set up on this copy of Porch: it has no Stripe keys. Nothing was charged.
         </p>
       ) : null}
       {checkout === "cancelled" ? (

@@ -3,9 +3,10 @@
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
+import { setStripeCustomer } from "@/lib/db/billing"
+import { getDb } from "@/lib/db/client"
 import { getCurrentProfile } from "@/lib/profile"
 import { getStripe } from "@/lib/stripe"
-import { createAdminClient } from "@/lib/supabase/admin"
 
 async function origin() {
   const h = await headers()
@@ -24,11 +25,7 @@ async function ensureCustomer(): Promise<string> {
     // Two quick clicks must not create two customers.
     { idempotencyKey: `porch-customer-${profile.id}` }
   )
-  const { error } = await createAdminClient()
-    .from("profiles")
-    .update({ stripe_customer_id: customer.id })
-    .eq("id", profile.id)
-  if (error) throw new Error("Could not save the Stripe customer")
+  await setStripeCustomer(getDb(), profile.id, customer.id)
   return customer.id
 }
 
@@ -38,7 +35,7 @@ export async function startCheckout() {
   if (profile.plan === "pro") redirect("/dashboard/billing")
 
   const price = process.env.STRIPE_PRO_PRICE_ID
-  if (!price) throw new Error("STRIPE_PRO_PRICE_ID is not set")
+  if (!price || !process.env.STRIPE_SECRET_KEY) redirect("/dashboard/billing?error=stripe")
   const base = await origin()
 
   const session = await getStripe().checkout.sessions.create({
@@ -57,6 +54,7 @@ export async function startCheckout() {
 export async function openBillingPortal() {
   const { profile } = await getCurrentProfile()
   if (profile.is_demo) redirect("/dashboard/billing?demo=1")
+  if (!process.env.STRIPE_SECRET_KEY) redirect("/dashboard/billing?error=stripe")
   const session = await getStripe().billingPortal.sessions.create({
     customer: await ensureCustomer(),
     return_url: `${await origin()}/dashboard/billing`,

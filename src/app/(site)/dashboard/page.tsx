@@ -4,10 +4,10 @@ import Link from "next/link"
 
 import { LazyEditor as Editor } from "@/components/editor/editor-lazy"
 import { Button } from "@/components/ui/button"
-import type { EditorLink, SocialLink } from "@/lib/demo-profile"
+import { getDb } from "@/lib/db/client"
+import { getLinks } from "@/lib/db/links"
 import { getCurrentProfile } from "@/lib/profile"
 import { loadStats } from "@/lib/stats"
-import { createClient } from "@/lib/supabase/server"
 import { getTheme } from "@/lib/themes"
 
 import {
@@ -15,7 +15,7 @@ import {
   deleteLink,
   reorderLinks,
   restoreLink,
-  saveAvatar,
+  removeAvatarPhoto,
   saveProfile,
   uploadAvatarPhoto,
   saveSocials,
@@ -27,16 +27,9 @@ export const metadata: Metadata = { title: "Your page" }
 
 export default async function DashboardPage() {
   const { profile } = await getCurrentProfile()
-  const supabase = await createClient()
-
-  const [{ data: links }, stats] = await Promise.all([
-    supabase
-      .from("links")
-      .select("id, title, url, layout, enabled")
-      .eq("user_id", profile.id)
-      .order("position")
-      .order("created_at"),
-    profile.plan === "pro" ? loadStats(supabase) : Promise.resolve(null),
+  const [links, stats] = await Promise.all([
+    getLinks(getDb(), profile.id),
+    profile.plan === "pro" ? loadStats(profile.id) : null,
   ])
 
   return (
@@ -71,7 +64,7 @@ export default async function DashboardPage() {
 
       <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
         <Editor
-          plan={profile.plan === "pro" ? "pro" : "free"}
+          plan={profile.plan}
           stats={stats}
           demo={profile.is_demo}
           persistence={
@@ -81,7 +74,7 @@ export default async function DashboardPage() {
                   saveProfile,
                   saveTheme,
                   saveSocials,
-                  saveAvatar,
+                  removeAvatarPhoto,
                   uploadAvatarPhoto,
                   addLink,
                   updateLink,
@@ -97,9 +90,9 @@ export default async function DashboardPage() {
               bio: profile.bio,
               avatarUrl: profile.avatar_url,
               themeId: getTheme(profile.theme_id).id,
-              socials: (profile.socials as SocialLink[] | null) ?? [],
+              socials: profile.socials,
             },
-            links: (links ?? []) as EditorLink[],
+            links,
           }}
         />
       </div>
